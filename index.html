@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+  }
+
+  #game {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  #photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .invisible-btn {
+    position: absolute;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  #backArrow {
+    position: fixed;
+    right: 24px;
+    bottom: 18px;
+    z-index: 15;
+    background: transparent;
+    border: none;
+    color: #fff;
+    font-size: 38px;
+    font-family: monospace;
+    line-height: 1;
+    cursor: pointer;
+    text-shadow: 0 0 8px #000, 0 0 4px #000;
+    display: none;
+  }
+
+  #jumpscare {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: #000;
+  }
+  #jumpscare.active {
+    display: block;
+  }
+  #scarePhoto {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+</style>
+</head>
+<body>
+
+<div id="game">
+  <img id="photo" src="" alt="">
+  <div id="hotspots"></div>
+  <button id="backArrow" type="button" onclick="goBack()">&gt;</button>
+</div>
+
+<div id="jumpscare" onclick="resetFromScare()">
+  <img id="scarePhoto" src="jumpscare.jpg" alt="">
+</div>
+
+<audio id="scareAudio" src="scare.mp3" preload="auto"></audio>
+
+<script>
+  const ESCAPE_SECONDS = 10;
+  const REDIRECT_URL = "https://try-against-me.my.canva.site/home";
+
+  const SCENES = {
+    livingroom: {
+      image: "livingroom.jpg",
+      backTo: null,
+      spots: [
+        { top: "10%", left: "0%", width: "35%", height: "75%", action: () => goTo("hallway") },
+        { top: "18%", left: "74%", width: "26%", height: "62%", action: () => goTo("kitchen") }
+      ]
+    },
+    hallway: {
+      image: "archway.jpg",
+      backTo: "livingroom",
+      spots: []
+    },
+    kitchen: {
+      image: "dining.jpg",
+      backTo: "livingroom",
+      spots: [
+        { top: "75%", left: "25%", width: "24%", height: "10%", action: () => goTo("table") }
+      ]
+    },
+    table: {
+      image: "table.jpg",
+      backTo: "kitchen",
+      spots: [
+        { top: "84%", left: "5%", width: "90%", height: "16%", action: () => goTo("paper", { startEscapeTimer: true }) }
+      ]
+    },
+    paper: {
+      image: "paper.jpg",
+      backTo: "table",
+      spots: [
+        { top: "10%", left: "10%", width: "80%", height: "80%", action: () => startEscapeTimer() }
+      ]
+    },
+    congrats: {
+      image: "congrats.png",
+      backTo: null,
+      spots: []
+    }
+  };
+
+  let currentScene = "livingroom";
+  let escapeTimer = null;
+  let winSequenceTimer = null;
+  let redirectTimer = null;
+  let escapeActive = false;
+  let winInProgress = false;
+  const scareAudio = document.getElementById("scareAudio");
+
+  function clearAllTimers() {
+    clearTimeout(escapeTimer);
+    clearTimeout(winSequenceTimer);
+    clearTimeout(redirectTimer);
+    escapeTimer = null;
+    winSequenceTimer = null;
+    redirectTimer = null;
+  }
+
+  function startEscapeTimer() {
+    if (winInProgress) return;
+    clearTimeout(escapeTimer);
+    escapeActive = true;
+    escapeTimer = setTimeout(() => {
+      escapeActive = false;
+      triggerJumpscare();
+    }, ESCAPE_SECONDS * 1000);
+  }
+
+  function triggerJumpscare() {
+    clearAllTimers();
+    document.getElementById("jumpscare").classList.add("active");
+    scareAudio.currentTime = 0;
+    scareAudio.play().catch(() => {});
+  }
+
+  function renderScene(sceneName, allowClicks = true) {
+    currentScene = sceneName;
+    const scene = SCENES[sceneName];
+    document.getElementById("photo").src = scene.image;
+
+    const backArrow = document.getElementById("backArrow");
+    backArrow.style.display = (allowClicks && scene.backTo) ? "block" : "none";
+
+    const spotsContainer = document.getElementById("hotspots");
+    spotsContainer.innerHTML = "";
+
+    if (!allowClicks) return;
+
+    scene.spots.forEach((spot) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "invisible-btn";
+      btn.style.top = spot.top;
+      btn.style.left = spot.left;
+      btn.style.width = spot.width;
+      btn.style.height = spot.height;
+      btn.onclick = spot.action;
+      spotsContainer.appendChild(btn);
+    });
+  }
+
+  function startWinSequence() {
+    clearAllTimers();
+    escapeActive = false;
+    winInProgress = true;
+
+    // Show the living room first, then wait 2 seconds
+    renderScene("livingroom", false);
+
+    winSequenceTimer = setTimeout(() => {
+      // Show congrats.png, then wait 3 seconds before redirecting
+      renderScene("congrats", false);
+
+      redirectTimer = setTimeout(() => {
+        try {
+          window.top.location.href = REDIRECT_URL;
+        } catch (e) {
+          window.location.href = REDIRECT_URL;
+        }
+      }, 3000);
+    }, 2000);
+  }
+
+  function goTo(sceneName, options = {}) {
+    if (winInProgress) return;
+    document.getElementById("jumpscare").classList.remove("active");
+
+    if (options.startEscapeTimer) {
+      startEscapeTimer();
+    }
+
+    if (escapeActive && sceneName === "livingroom") {
+      startWinSequence();
+      return;
+    }
+
+    renderScene(sceneName, true);
+  }
+
+  function goBack() {
+    if (winInProgress) return;
+    const prev = SCENES[currentScene].backTo;
+    if (prev) {
+      goTo(prev);
+    }
+  }
+
+  function resetFromScare() {
+    clearAllTimers();
+    escapeActive = false;
+    winInProgress = false;
+    scareAudio.pause();
+    scareAudio.currentTime = 0;
+    document.getElementById("jumpscare").classList.remove("active");
+    renderScene("livingroom", true);
+  }
+
+  renderScene("livingroom", true);
+</script>
+</body>
+</html>
